@@ -6,6 +6,8 @@ declare(strict_types = 1);
 require __DIR__.'/../inc/outils.php';
 require __DIR__.'/../inc/auth.php';
 
+// --------------------------------------------------
+
 // Redirection
 header('Location: ' . (membreConnecte() !== null ? '/signaler.php' : '/connexion.php'));
 exit;
