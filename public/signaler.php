@@ -4,6 +4,7 @@ declare(strict_types = 1);
 require __DIR__.'/../inc/config.php';
 require __DIR__.'/../inc/auth.php';
 require __DIR__.'/../inc/image.php';
+require __DIR__.'/../inc/mail.php';
 
 // --------------------------------------------------
 
@@ -41,52 +42,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   $description = $_POST['description'] ?? '';
   $photo = $_FILES['photo'] ?? null;
 
-  // Gestion des erreurs
-  if ($titre === '') { $erreurs['titre'] = 'Veuillez donner un titre à votre signalement'; }
-  if ($lieu === '' || !in_array($lieu, LIEUX)) { $erreurs['lieu'] = 'Veuillez choisir un lieu parmi la liste'; }
-  if ($categorie === '' || !in_array($categorie, CATEGORIES)) { $erreurs['categorie'] = 'Veuillez choisir une catégorie parmi la liste'; }
-  if ($description === '') { $erreurs['description'] = 'Veuillez décrire votre problème'; }
-  $erreurPhoto = verifierImage($photo);
-  if ($erreurPhoto !== '') {
-      $erreurs['photo'] = 'Veuillez mettre une photo de votre problème';
-  }
+  // Vérification de l'origine pour ignorer l'affichage des erreurs
+  $origine = $_POST['origine'] ?? '';
+  $skipErreurs = $origine === '/mes-signalements.php';
 
-  // Affichage temporaire des informations saisies en haut de la page
-  // echo ($_POST['titre'] ?? '').'<br>';
-  // echo ($_POST['lieu'] ?? '').'<br>';
-  // echo ($_POST['categorie'] ?? '').'<br>';
-  // echo ($_POST['description'] ?? '').'<br>';
+  if (!$skipErreurs) {
+    // Gestion des erreurs
+    if ($titre === '') { $erreurs['titre'] = 'Veuillez donner un titre à votre signalement'; }
+    if ($lieu === '' || !in_array($lieu, LIEUX)) { $erreurs['lieu'] = 'Veuillez choisir un lieu parmi la liste'; }
+    if ($categorie === '' || !in_array($categorie, CATEGORIES)) { $erreurs['categorie'] = 'Veuillez choisir une catégorie parmi la liste'; }
+    if ($description === '') { $erreurs['description'] = 'Veuillez décrire votre problème'; }
+    $erreurPhoto = verifierImage($photo);
+    if ($erreurPhoto !== '') {
+        $erreurs['photo'] = 'Veuillez mettre une photo de votre problème';
+    }
 
-  // Affichage temporaire des erreurs en haut de la page
-  // foreach($erreurs as $erreur) { echo $erreur.'<br>'; }
+    // Affichage temporaire des informations saisies en haut de la page
+    // echo ($_POST['titre'] ?? '').'<br>';
+    // echo ($_POST['lieu'] ?? '').'<br>';
+    // echo ($_POST['categorie'] ?? '').'<br>';
+    // echo ($_POST['description'] ?? '').'<br>';
 
-  // S'il n'y a pas d'erreur
-  if ($erreurs === []) {
-    // Génèration du nom de l'image et rangement dans le dossier 'photos'
-    $nom = rangerImage($photo, __DIR__.'/photos');
-    // Création du nom de la miniture => 'mini-' + nom de l'image et toujours un jpg
-    $miniature = 'mini-'.pathinfo($nom, PATHINFO_FILENAME).'.jpg';
-    // Création de la miniature (400px de largeur) et rangement dans le dossier 'photos'
-    creerMiniature(__DIR__.'/photos/'.$nom, __DIR__.'/photos/'.$miniature, 400);
+    // Affichage temporaire des erreurs en haut de la page
+    // foreach($erreurs as $erreur) { echo $erreur.'<br>'; }
 
-    // Création du signalement dans la base de données
-    $requete = $pdo->prepare(
-      'INSERT INTO signalement (membre_id, titre, lieu, categorie, description, photo) VALUES (:membre_id, :titre, :lieu, :categorie, :description, :photo)'
-    );
-    $requete->execute([
-      'membre_id' => $membre['id'],
-      'titre' => $titre,
-      'lieu' => $lieu,
-      'categorie' => $categorie,
-      'description' => $description,
-      'photo' => $nom
-    ]);
+    // S'il n'y a pas d'erreur et qu'on vienne pas de la liste des signalements
+    if ($erreurs === []) {
+      // Génèration du nom de l'image et rangement dans le dossier 'photos'
+      $nom = rangerImage($photo, __DIR__.'/photos');
+      // Création du nom de la miniture => 'mini-' + nom de l'image et toujours un jpg
+      $miniature = 'mini-'.pathinfo($nom, PATHINFO_FILENAME).'.jpg';
+      // Création de la miniature (400px de largeur) et rangement dans le dossier 'photos'
+      creerMiniature(__DIR__.'/photos/'.$nom, __DIR__.'/photos/'.$miniature, 400);
 
-    // Message flash pour confimer la réception du signalement
-    $_SESSION['flash'] = 'Merci ! Nous avons bien reçu votre signalement.';
+      // Création du signalement dans la base de données
+      $requete = $pdo->prepare(
+        'INSERT INTO signalement (membre_id, titre, lieu, categorie, description, photo) VALUES (:membre_id, :titre, :lieu, :categorie, :description, :photo)'
+      );
+      $requete->execute([
+        'membre_id' => $membre['id'],
+        'titre' => $titre,
+        'lieu' => $lieu,
+        'categorie' => $categorie,
+        'description' => $description,
+        'photo' => $miniature
+      ]);
 
-    header('Location: /');
-    exit;
+      // Message flash pour confimer la réception du signalement
+      $_SESSION['flash'] = 'Merci ! Nous avons bien reçu votre signalement.';
+      $contenuMail = $titre."\n".$lieu.' • '.$categorie."\n--------------------------------------------------\n".$description;
+      envoyerMail($compte['email'], 'Nous avons bien reçu votre signalement', $contenuMail);
+
+      header('Location: /');
+      exit;
+    }
   }
 
   // S'il y a au moins un erreur => Renvoi d'une erreur 422 qui refuse la saisie du formulaire
@@ -162,6 +171,12 @@ unset($_SESSION['flash']);
 
     <!-- Envoi -->
     <button type="submit">Envoyer le signalement</button>
+  </form>
+  <br>
+  <form method="post" action="/mes-signalements.php">
+    <!-- Jeton de sécurité -->
+    <?= champCsrf() ?>
+    <button class="outline">Voir tes signalements</button>
   </form>
 </body>
 
